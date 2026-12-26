@@ -82,8 +82,11 @@ function runFacts(store: Store, evidence: { kind: string; sha256: string }[]): R
   return doc?.facts ?? {};
 }
 
-export function buildReport(store: Store, clock: Clock, drillId: string, bindingCheck: BindingCheck): ReportData {
+export function buildReport(store: Store, clock: Clock, drillId: string, current: Binding | BindingCheck): ReportData {
   const d = store.requireDrill(drillId);
+  const bindingCheck = typeof current === "string"
+    ? current
+    : d.binding_digest === current.binding_digest ? "MATCH" : "MISMATCH";
   const { verdict, steps: storedSteps, interventions, evidence, cleanup } = evaluateRun(store, d, bindingCheck);
   const preflightEv = evidence.find((e) => e.kind === "preflight_report");
   const preflight = preflightEv ? readJson<PreflightReport>(store, preflightEv.sha256) : null;
