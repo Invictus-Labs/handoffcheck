@@ -199,17 +199,16 @@ export async function checkReuse(ctx: ApiContext, input: InputPaths): Promise<Re
     const prior = store.drillsForScenario(loaded.manifest.scenario.id);
     const invalidated = prior.filter((d) => d.binding_digest !== loaded.binding.binding_digest).map((d) => d.id);
     const same = prior.filter((d) => d.binding_digest === loaded.binding.binding_digest);
+    let newestRejection: ReuseDecision | undefined;
     for (const d of same) {
       const v = deriveVerdict(store, d, "MATCH");
       // reuse only for an independent, VM-isolated, human-attested pass: rehearsals and assisted runs are never reusable
       if (v.verdict === "INDEPENDENT_PASS") {
         return { reusable: true, binding: loaded.binding, run_id: d.id, reason: "REUSABLE", verdict: v.verdict, invalidated_run_ids: invalidated } satisfies ReuseDecision;
       }
+      newestRejection ??= { reusable: false, binding: loaded.binding, run_id: d.id, reason: "PRIOR_NOT_ACCEPTED", verdict: v.verdict, invalidated_run_ids: invalidated };
     }
-    const first = same[0];
-    if (first) {
-      return { reusable: false, binding: loaded.binding, run_id: first.id, reason: "PRIOR_NOT_ACCEPTED", verdict: deriveVerdict(store, first, "MATCH").verdict, invalidated_run_ids: invalidated } satisfies ReuseDecision;
-    }
+    if (newestRejection) return newestRejection;
     return { reusable: false, binding: loaded.binding, reason: invalidated.length > 0 ? "BINDING_CHANGED" : "NO_PRIOR_RUN", invalidated_run_ids: invalidated } satisfies ReuseDecision;
   });
 }
