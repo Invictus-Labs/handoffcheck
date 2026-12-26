@@ -32,9 +32,16 @@ export function bindingOf(d: DrillRecord): Binding {
 
 /** Derive the verdict from stored facts at read time, so late interventions and changed inputs are always reflected. */
 export function deriveVerdict(store: Store, d: DrillRecord, bindingCheck: BindingCheck): VerdictResult {
+  return evaluateRun(store, d, bindingCheck).verdict;
+}
+
+// Render the same rows used for the verdict. Every call reloads and verifies the evidence.
+function evaluateRun(store: Store, d: DrillRecord, bindingCheck: BindingCheck) {
   const steps = store.steps(d.id);
   const cleanup = store.latestCleanup(d.id);
-  return evaluateAcceptance({
+  const { evidence, problems } = store.checkEvidence(d.id);
+  const interventions = store.interventions(d.id);
+  const verdict = evaluateAcceptance({
     state: d.state,
     outcome: d.outcome,
     outcome_reason: d.outcome_reason,
@@ -42,14 +49,15 @@ export function deriveVerdict(store: Store, d: DrillRecord, bindingCheck: Bindin
     preflight_rejected: d.outcome_reason === "PREFLIGHT_REJECTED",
     binding_check: bindingCheck,
     imported: d.imported,
-    evidence_verified: store.evidenceProblems(d.id).length === 0,
+    evidence_verified: problems.length === 0,
     steps: steps.map((s) => ({ mandatory: s.mandatory, status: s.status, action: s.action })),
     planned_steps: d.planned_steps || steps.length, // 0 only for records written before the count existed
     cleanup: cleanup?.status ?? null,
     operator: { kind: d.operator_kind, ref: d.operator_ref, ...(d.builder_ref !== null ? { builder_ref: d.builder_ref } : {}) },
     isolation: d.isolation,
-    interventions: store.interventions(d.id).length
+    interventions: interventions.length
   });
+  return { verdict, steps, cleanup, evidence, interventions };
 }
 
 export function labelsFor(d: DrillRecord, v: VerdictResult, facts: Record<string, string> = {}, cleanupDetails: string[] = []): string[] {
@@ -76,14 +84,11 @@ function runFacts(store: Store, evidence: { kind: string; sha256: string }[]): R
 
 export function buildReport(store: Store, clock: Clock, drillId: string, bindingCheck: BindingCheck): ReportData {
   const d = store.requireDrill(drillId);
-  const verdict = deriveVerdict(store, d, bindingCheck);
-  const interventions = store.interventions(drillId);
-  const evidence = store.evidence(drillId);
+  const { verdict, steps: storedSteps, interventions, evidence, cleanup } = evaluateRun(store, d, bindingCheck);
   const preflightEv = evidence.find((e) => e.kind === "preflight_report");
   const preflight = preflightEv ? readJson<PreflightReport>(store, preflightEv.sha256) : null;
-  const cleanup = store.latestCleanup(drillId);
 
-  const steps: StepReport[] = store.steps(drillId).map((s) => {
+  const steps: StepReport[] = storedSteps.map((s) => {
     const receipt = s.evidence_hash ? readJson<{ checks?: StepReport["checks"] }>(store, s.evidence_hash) : null;
     return {
       step_key: s.step_key,

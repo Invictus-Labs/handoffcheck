@@ -341,15 +341,20 @@ export class Store {
 
   /** Evidence rows whose object is missing, resized or fails its sha256 (tamper / corruption detection). */
   evidenceProblems(drillId: string): { id: string; problem: string }[] {
-    const bad: { id: string; problem: string }[] = [];
-    for (const e of this.evidence(drillId)) {
+    return this.checkEvidence(drillId).problems;
+  }
+
+  checkEvidence(drillId: string) {
+    const evidence = this.evidence(drillId);
+    const problems: { id: string; problem: string }[] = [];
+    for (const e of evidence) {
       try {
         this.objects.read(e.sha256); // verifies existence and sha256; sizes are verified at import
       } catch (err) {
-        bad.push({ id: e.id, problem: (err as Error).message.slice(0, 100) });
+        problems.push({ id: e.id, problem: (err as Error).message.slice(0, 100) });
       }
     }
-    return bad;
+    return { evidence, problems };
   }
 
   /** True when any evidence row (any run) still references the object. */
