@@ -18,7 +18,6 @@ import { randomIds, systemClock } from "./runtime.js";
 import { DEFAULT_LIMITS, SCHEMA_VERSION } from "./types.js";
 import type {
   Binding,
-  BindingCheck,
   BundleInfo,
   BundleVerification,
   CleanupReceipt,
@@ -183,13 +182,8 @@ export async function recordIntervention(
 
 export async function getReport(ctx: ApiContext, input: { runId: string; currentInputs?: InputPaths }): Promise<ReportData> {
   const r = resolve(ctx);
-  let check: BindingCheck = "NOT_CHECKED";
-  let current: string | null = null;
-  if (input.currentInputs) current = loadInputs(input.currentInputs, r.limits).binding.binding_digest;
-  return withStore(ctx, r, (store) => {
-    if (current !== null) check = store.requireDrill(input.runId).binding_digest === current ? "MATCH" : "MISMATCH";
-    return buildReport(store, r.clock, input.runId, check);
-  });
+  const current = input.currentInputs ? loadInputs(input.currentInputs, r.limits).binding : "NOT_CHECKED";
+  return withStore(ctx, r, (store) => buildReport(store, r.clock, input.runId, current));
 }
 
 export async function checkReuse(ctx: ApiContext, input: InputPaths): Promise<ReuseDecision> {
